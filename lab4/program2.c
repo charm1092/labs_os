@@ -8,14 +8,13 @@
 
 struct Library
 {
-    void *handle;  // Дескриптор нужен для поиска функций и закрытия библиотеки.
+    void *handle;
     PiFunc pi;
     SortFunc sort;
 };
 
 static int load_library(const char *path, struct Library *library)
 {
-    // RTLD_NOW просит загрузчик разрешить внешние символы сразу при открытии.
     void *handle = dlopen(path, RTLD_NOW);
     if (handle == NULL)
     {
@@ -23,7 +22,6 @@ static int load_library(const char *path, struct Library *library)
         return 0;
     }
 
-    // Сначала сбрасываем старую ошибку. После dlsym проверяем, удался ли поиск.
     dlerror();
     PiFunc calculate_pi = (PiFunc)dlsym(handle, "pi");
     const char *error = dlerror();
@@ -43,7 +41,6 @@ static int load_library(const char *path, struct Library *library)
         return 0;
     }
 
-    // Запоминаем новую библиотеку только после успешного поиска обеих функций.
     library->handle = handle;
     library->pi = calculate_pi;
     library->sort = sort_array;
@@ -52,7 +49,6 @@ static int load_library(const char *path, struct Library *library)
 
 int main(void)
 {
-    // Пути относительные, поэтому program2 запускаем из папки с .so.
     const char *paths[] = {"./libvariant1.so", "./libvariant2.so"};
     int current = 0;
     struct Library library;
@@ -82,10 +78,9 @@ int main(void)
 
         if (code == 0)
         {
-            int next = 1 - current;  // Индекс 0 меняется на 1 и наоборот.
+            int next = 1 - current;
             struct Library next_library;
 
-            // Если новая библиотека не откроется, текущая всё ещё работает.
             if (load_library(paths[next], &next_library))
             {
                 dlclose(library.handle);
@@ -96,7 +91,6 @@ int main(void)
         }
         else if (code == 1)
         {
-            // Тот же контракт, но теперь вызов идёт по адресу из dlsym.
             float result = library.pi(command.k);
             if (isnan(result))
             {
@@ -119,7 +113,6 @@ int main(void)
         }
     }
 
-    // После dlclose мы больше не можем пользоваться адресами из этой библиотеки.
     dlclose(library.handle);
     return status;
 }

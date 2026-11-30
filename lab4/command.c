@@ -1,4 +1,4 @@
-#define _POSIX_C_SOURCE 200809L  // Включает объявление getline в stdio.h.
+#define _POSIX_C_SOURCE 200809L
 
 #include "command.h"
 
@@ -10,7 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// 1 — прочитали целое число, 0 — строка кончилась, -1 — ошибка ввода.
 static int read_int(char **position, int *number)
 {
     char *start = *position;
@@ -23,8 +22,6 @@ static int read_int(char **position, int *number)
         return 0;
     }
 
-    // strtol возвращает число и записывает в end место, где остановилось чтение.
-    // Проверяем границы int до приведения типа.
     char *end;
     errno = 0;
     long value = strtol(start, &end, 10);
@@ -34,7 +31,7 @@ static int read_int(char **position, int *number)
     }
     if (*end != '\0' && !isspace((unsigned char)*end))
     {
-        return -1;  // Например, "5x" нельзя принять как число 5.
+        return -1;
     }
 
     *number = (int)value;
@@ -50,9 +47,6 @@ static int read_array(char *position, struct Command *command)
         return INPUT_INVALID;
     }
 
-    // Каждое число занимает хотя бы один символ. По этой проверке видно,
-    // что длина "1000000" при двух введённых числах ошибочна, ещё до malloc.
-    // Вторая проверка защищает умножение на размер элемента.
     size_t length = (size_t)n;
     if (length > strlen(position) || length > SIZE_MAX / sizeof(int))
     {
@@ -76,8 +70,6 @@ static int read_array(char *position, struct Command *command)
         count++;
     }
 
-    // После n чисел строка должна закончиться. При ошибке массив нужен
-    // только внутри этой функции, поэтому освобождаем его здесь.
     int extra;
     if (count != n || read_int(&position, &extra) != 0)
     {
@@ -108,7 +100,6 @@ static int parse_command(char *line, struct Command *command)
         return read_array(line, command);
     }
 
-    // Команда 1 принимает одно число, команда 0 вводится сама по себе.
     if (code == 1 && read_int(&line, &command->k) != 1)
     {
         return INPUT_INVALID;
@@ -124,8 +115,6 @@ static int parse_command(char *line, struct Command *command)
 
 int read_command(struct Command *command)
 {
-    // getline самостоятельно выделяет память и читает всю строку.
-    // Буфер растёт вместе со строкой, поэтому можно ввести и длинный массив.
     char *line = NULL;
     size_t capacity = 0;
     if (getline(&line, &capacity, stdin) < 0)

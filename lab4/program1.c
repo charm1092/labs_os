@@ -24,8 +24,6 @@ int main(void)
             continue;
         }
 
-        // Линковщик уже связал вызовы pi и sort с первой библиотекой.
-        // Поэтому здесь можно вызывать функции обычным способом.
         if (code == 1)
         {
             float result = pi(command.k);
@@ -40,7 +38,6 @@ int main(void)
         }
         else if (code == 2)
         {
-            // sort меняет элементы на месте, result указывает на тот же массив.
             int *result = sort(command.array, command.n);
             print_array(result, command.n);
             free(command.array);

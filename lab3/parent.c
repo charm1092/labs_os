@@ -101,111 +101,124 @@ int main(void) {
     int reaped = 0;
     int code = 1;
 
-    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
-        print_error("parent: signal");
-        goto cleanup;
-    }
-
-    shm_fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
-    if (shm_fd < 0) {
-        print_error("parent: shm_open");
-        goto cleanup;
-    }
-    if (ftruncate(shm_fd, (off_t)sizeof(SharedData)) < 0) {
-        print_error("parent: ftruncate");
-        goto cleanup;
-    }
-    shared = mmap(NULL, sizeof(SharedData), PROT_READ | PROT_WRITE,
-                  MAP_SHARED, shm_fd, 0);
-    if (shared == MAP_FAILED) {
-        print_error("parent: mmap");
-        goto cleanup;
-    }
-    shared->result = 0;
-    shared->finished = 0;
-
-    sem_data = sem_open(data_name, O_CREAT | O_EXCL, 0600, 0);
-    if (sem_data == SEM_FAILED) {
-        print_error("parent: sem_open data");
-        goto cleanup;
-    }
-    sem_free = sem_open(free_name, O_CREAT | O_EXCL, 0600, 1);
-    if (sem_free == SEM_FAILED) {
-        print_error("parent: sem_open free");
-        goto cleanup;
-    }
-
-    pid = fork();
-    if (pid < 0) {
-        print_error("parent: fork");
-        goto cleanup;
-    }
-    if (pid == 0) {
-        if (file != STDIN_FILENO) {
-            if (dup2(file, STDIN_FILENO) < 0) {
-                print_error("child: dup2 stdin");
-                _exit(1);
-            }
-            close(file);
-        }
-        close(shm_fd);
-        execl("./child", "child", shm_name, data_name, free_name, (char *)NULL);
-        print_error("child: execl ./child");
-        _exit(1);
-    }
-    close(file);
-    file = -1;
-
-    while (1) {
-        int r = wait_result(sem_data, pid, &status, &reaped);
-        if (r < 0) {
-            goto cleanup;
-        }
-        if (r == 0) {
+    do {
+        if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+            print_error("parent: signal");
             break;
         }
 
-        int result = shared->result;
-        int finished = shared->finished;
-        if (sem_post(sem_free) < 0) {
-            print_error("parent: sem_post free");
-            goto cleanup;
-        }
-        if (finished) {
+        shm_fd = shm_open(shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
+        if (shm_fd < 0) {
+            print_error("parent: shm_open");
             break;
         }
-        if (print_int(STDOUT_FILENO, result) < 0 ||
-            print_str(STDOUT_FILENO, "\n") < 0) {
-            print_error("parent: write");
-            goto cleanup;
+        if (ftruncate(shm_fd, (off_t)sizeof(SharedData)) < 0) {
+            print_error("parent: ftruncate");
+            break;
         }
-    }
+        shared = mmap(NULL, sizeof(SharedData), PROT_READ | PROT_WRITE,
+                      MAP_SHARED, shm_fd, 0);
+        if (shared == MAP_FAILED) {
+            print_error("parent: mmap");
+            break;
+        }
+        shared->result = 0;
+        shared->finished = 0;
 
-    if (!reaped) {
-        while (waitpid(pid, &status, 0) < 0) {
-            if (errno != EINTR) {
-                print_error("parent: waitpid");
-                goto cleanup;
+        sem_data = sem_open(data_name, O_CREAT | O_EXCL, 0600, 0);
+        if (sem_data == SEM_FAILED) {
+            print_error("parent: sem_open data");
+            break;
+        }
+        sem_free = sem_open(free_name, O_CREAT | O_EXCL, 0600, 1);
+        if (sem_free == SEM_FAILED) {
+            print_error("parent: sem_open free");
+            break;
+        }
+
+        pid = fork();
+        if (pid < 0) {
+            print_error("parent: fork");
+            break;
+        }
+        if (pid == 0) {
+            if (file != STDIN_FILENO) {
+                if (dup2(file, STDIN_FILENO) < 0) {
+                    print_error("child: dup2 stdin");
+                    _exit(1);
+                }
+                close(file);
+            }
+            close(shm_fd);
+            execl("./child", "child", shm_name, data_name, free_name, (char *)NULL);
+            print_error("child: execl ./child");
+            _exit(1);
+        }
+        close(file);
+        file = -1;
+
+        int failed = 0;
+        while (1) {
+            int r = wait_result(sem_data, pid, &status, &reaped);
+            if (r < 0) {
+                failed = 1;
+                break;
+            }
+            if (r == 0) {
+                break;
+            }
+
+            int result = shared->result;
+            int finished = shared->finished;
+            if (sem_post(sem_free) < 0) {
+                print_error("parent: sem_post free");
+                failed = 1;
+                break;
+            }
+            if (finished) {
+                break;
+            }
+            if (print_int(STDOUT_FILENO, result) < 0 ||
+                print_str(STDOUT_FILENO, "\n") < 0) {
+                print_error("parent: write");
+                failed = 1;
+                break;
             }
         }
-        reaped = 1;
-    }
-    if (WIFEXITED(status)) {
-        code = WEXITSTATUS(status);
-        if (code == EXIT_DIV_ZERO) {
-            print_str(STDERR_FILENO, "parent: child found division by zero, exiting\n");
-        } else if (code != 0) {
-            print_str(STDERR_FILENO, "parent: child exited with code ");
-            print_int(STDERR_FILENO, code);
+
+        if (failed) {
+            break;
+        }
+
+        if (!reaped) {
+            while (waitpid(pid, &status, 0) < 0) {
+                if (errno != EINTR) {
+                    print_error("parent: waitpid");
+                    failed = 1;
+                    break;
+                }
+            }
+            if (failed) {
+                break;
+            }
+            reaped = 1;
+        }
+        if (WIFEXITED(status)) {
+            code = WEXITSTATUS(status);
+            if (code == EXIT_DIV_ZERO) {
+                print_str(STDERR_FILENO, "parent: child found division by zero, exiting\n");
+            } else if (code != 0) {
+                print_str(STDERR_FILENO, "parent: child exited with code ");
+                print_int(STDERR_FILENO, code);
+                print_str(STDERR_FILENO, "\n");
+            }
+        } else if (WIFSIGNALED(status)) {
+            print_str(STDERR_FILENO, "parent: child killed by signal ");
+            print_int(STDERR_FILENO, WTERMSIG(status));
             print_str(STDERR_FILENO, "\n");
         }
-    } else if (WIFSIGNALED(status)) {
-        print_str(STDERR_FILENO, "parent: child killed by signal ");
-        print_int(STDERR_FILENO, WTERMSIG(status));
-        print_str(STDERR_FILENO, "\n");
-    }
+    } while (0);
 
-cleanup:
     if (pid > 0 && !reaped) {
         if (kill(pid, SIGTERM) < 0 && errno != ESRCH) {
             print_error("parent: kill");
